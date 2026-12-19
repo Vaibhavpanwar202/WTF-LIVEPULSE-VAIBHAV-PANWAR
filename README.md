@@ -1,6 +1,7 @@
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 # WTF LIVEPULSE
 
 Real-time gym intelligence dashboard built with PostgreSQL 15, Node.js 20/Express/WebSocket, React 18/Vite, and Docker Compose.
@@ -428,4 +429,7 @@ h
 >>>>>>> 1c604d36e4b1e603c537d4e04cddd7d95207ac70
 =======
 
+>>>>>>> origin/main
+=======
+# WTF-LIVEPULSE-VAIBHAV-PANWAR
 >>>>>>> origin/main
