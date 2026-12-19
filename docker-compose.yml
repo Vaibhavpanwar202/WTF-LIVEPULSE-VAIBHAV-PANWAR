@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: wtf-livepulse-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wtf_livepulse
+      POSTGRES_USER: wtf
+      POSTGRES_PASSWORD: wtf_dev_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/src/db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wtf -d wtf_livepulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  backend:
+    build: ./backend
+    container_name: wtf-livepulse-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://wtf:wtf_dev_password@db:5432/wtf_livepulse
+      PORT: 3001
+      NODE_ENV: development
+      SIMULATOR_INTERVAL_MS: 2000
+      ANOMALY_CHECK_INTERVAL_MS: 30000
+    ports:
+      - "3001:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    container_name: wtf-livepulse-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+volumes:
+  postgres_data:

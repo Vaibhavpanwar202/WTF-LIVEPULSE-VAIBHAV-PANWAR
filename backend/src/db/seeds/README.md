@@ -1,0 +1,1 @@
+The seed is implemented as `backend/src/db/migrations/003_seed.sql` so PostgreSQL's official docker-entrypoint-initdb.d mechanism executes it automatically during cold start. This directory is retained for the required repository structure and for future non-migration seed utilities.
