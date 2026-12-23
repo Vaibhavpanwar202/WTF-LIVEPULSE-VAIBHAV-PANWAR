@@ -1,12 +1,38 @@
+﻿# Dependencies
 node_modules/
+
+# Build output
 dist/
 build/
+
+# Environment files and secrets
 .env
 .env.*
 !.env.example
+
+# Test and coverage output
 coverage/
+test-results/
+playwright-report/
+frontend/test-results/
+frontend/playwright-report/
+
+# Logs
 *.log
+
+# Operating system files
 .DS_Store
 Thumbs.db
+
+# IDE settings
 .vscode/
 .idea/
+
+# Local backups
+*.bak
+*.backup
+*.dump
+*.sql.backup
+
+# Local database backups
+wtf_livepulse_backup_*.sql

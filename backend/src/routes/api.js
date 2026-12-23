@@ -7,6 +7,22 @@ const simulator = require("../services/simulatorService");
 
 const router = express.Router();
 
+// Validate PostgreSQL UUID format before database queries.
+function isValidUuid(value) {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+// Check whether a gym exists.
+async function gymExists(id) {
+  const result = await pool.query(
+    "SELECT 1 FROM gyms WHERE id = $1",
+    [id]
+  );
+
+  return result.rowCount > 0;
+}
+
 // Get all gyms with today's revenue and occupancy.
 router.get("/gyms", async (req, res, next) => {
   try {
@@ -21,7 +37,15 @@ router.get("/gyms", async (req, res, next) => {
 // Get live details for one gym.
 router.get("/gyms/:id/live", async (req, res, next) => {
   try {
-    const data = await stats.gymLive(req.params.id);
+    const { id } = req.params;
+
+    if (!isValidUuid(id)) {
+      return res.status(400).json({
+        error: "Invalid gym ID"
+      });
+    }
+
+    const data = await stats.gymLive(id);
 
     if (!data) {
       return res.status(404).json({
@@ -36,35 +60,60 @@ router.get("/gyms/:id/live", async (req, res, next) => {
 });
 
 // Get analytics for one gym.
-router.get("/gyms/:id/analytics", async (req, res) => {
+router.get("/gyms/:id/analytics", async (req, res, next) => {
   try {
-    const data = await stats.gymAnalytics(
-      req.params.id,
-      req.query.dateRange || "7d"
-    );
+    const { id } = req.params;
+    const range = req.query.dateRange || "7d";
+
+    if (!isValidUuid(id)) {
+      return res.status(400).json({
+        error: "Invalid gym ID"
+      });
+    }
+
+    if (!["7d", "30d", "90d"].includes(range)) {
+      return res.status(400).json({
+        error: "dateRange must be 7d, 30d, or 90d"
+      });
+    }
+
+    if (!(await gymExists(id))) {
+      return res.status(404).json({
+        error: "Gym not found"
+      });
+    }
+
+    const data = await stats.gymAnalytics(id, range);
 
     res.json({ data });
   } catch (e) {
-    res.status(400).json({
-      error: e.message
-    });
+    next(e);
   }
 });
 
-// Get active anomalies.
+// Get active, non-dismissed anomalies.
 router.get("/anomalies", async (req, res, next) => {
   try {
     const values = [];
-    const where = ["resolved = false"];
+    const where = [
+      "a.resolved = false",
+      "a.dismissed = false"
+    ];
 
     if (req.query.gym_id) {
+      if (!isValidUuid(req.query.gym_id)) {
+        return res.status(400).json({
+          error: "Invalid gym ID"
+        });
+      }
+
       values.push(req.query.gym_id);
-      where.push(`gym_id = $${values.length}`);
+      where.push(`a.gym_id = $${values.length}`);
     }
 
     if (req.query.severity) {
       values.push(req.query.severity);
-      where.push(`severity = $${values.length}`);
+      where.push(`a.severity = $${values.length}`);
     }
 
     const result = await pool.query(
@@ -72,7 +121,7 @@ router.get("/anomalies", async (req, res, next) => {
        FROM anomalies a
        JOIN gyms g ON g.id = a.gym_id
        WHERE ${where.join(" AND ")}
-       ORDER BY detected_at DESC`,
+       ORDER BY a.detected_at DESC`,
       values
     );
 
@@ -136,14 +185,20 @@ router.get("/analytics/cross-gym", async (req, res, next) => {
   }
 });
 
-// NEW: Generate a controlled membership payment.
+// Generate a controlled membership payment.
 router.post("/simulator/payment", async (req, res) => {
   try {
-    const { gym_id } = req.body;
+    const { gym_id } = req.body || {};
 
     if (!gym_id) {
       return res.status(400).json({
         error: "gym_id is required"
+      });
+    }
+
+    if (!isValidUuid(gym_id)) {
+      return res.status(400).json({
+        error: "Invalid gym ID"
       });
     }
 
@@ -160,10 +215,90 @@ router.post("/simulator/payment", async (req, res) => {
   }
 });
 
+// Generate the initial demo payment batch.
+router.post("/simulator/payment/demo-batch", async (req, res) => {
+  try {
+    const targetAmount =
+      Number(req.body?.targetAmount) || 200000;
+
+    if (!Number.isFinite(targetAmount) || targetAmount <= 0) {
+      return res.status(400).json({
+        error: "targetAmount must be a positive number"
+      });
+    }
+
+    const result = await simulator.generateDemoRevenue(targetAmount);
+
+    res.status(201).json({
+      status: "success",
+      message: "Demo payment batch generated",
+      data: result
+    });
+  } catch (e) {
+    res.status(400).json({
+      error: e.message
+    });
+  }
+});
+
+// Start automatic demo payment simulation.
+router.post("/simulator/payment/start", async (req, res) => {
+  try {
+    const intervalMs =
+      Number(req.body?.intervalMs) || 30000;
+
+    if (!Number.isFinite(intervalMs) || intervalMs < 5000) {
+      return res.status(400).json({
+        error: "intervalMs must be at least 5000"
+      });
+    }
+
+    const result = simulator.startPaymentSimulation(intervalMs);
+
+    res.json({
+      status: "success",
+      message: "Automatic demo payment simulation started",
+      data: result
+    });
+  } catch (e) {
+    res.status(400).json({
+      error: e.message
+    });
+  }
+});
+
+// Stop automatic payment simulation.
+router.post("/simulator/payment/stop", async (req, res, next) => {
+  try {
+    const result = simulator.stopPaymentSimulation();
+
+    res.json({
+      status: "success",
+      data: result
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Get automatic payment simulation status.
+router.get("/simulator/payment/status", async (req, res, next) => {
+  try {
+    const result = simulator.getPaymentSimulationStatus();
+
+    res.json({
+      status: "success",
+      data: result
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // Start the check-in/check-out simulator.
 router.post("/simulator/start", async (req, res) => {
   try {
-    const result = await simulator.start(req.body.speed || 1);
+    const result = await simulator.start(req.body?.speed || 1);
 
     res.json(result);
   } catch (e) {
@@ -173,7 +308,7 @@ router.post("/simulator/start", async (req, res) => {
   }
 });
 
-// Stop the simulator.
+// Stop the check-in/check-out simulator.
 router.post("/simulator/stop", async (req, res, next) => {
   try {
     res.json(await simulator.stop());
@@ -182,7 +317,7 @@ router.post("/simulator/stop", async (req, res, next) => {
   }
 });
 
-// Reset the simulator.
+// Reset the check-in/check-out simulator.
 router.post("/simulator/reset", async (req, res, next) => {
   try {
     res.json(await simulator.reset());
@@ -191,5 +326,4 @@ router.post("/simulator/reset", async (req, res, next) => {
   }
 });
 
-// Export router LAST.
 module.exports = router;
